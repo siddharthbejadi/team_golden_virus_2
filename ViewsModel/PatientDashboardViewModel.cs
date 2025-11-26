@@ -41,6 +41,8 @@ namespace team_golden_virus.ViewModels
         // Heatmap (from FootHeatmap)
         // We can use the simplified zones from your React file
         public List<HeatmapZone> HeatmapZones { get; set; }
+        public List<PressureFrame> PressureFrames { get; set; } = new();
+        public List<Alert> Alerts { get; set; } = new();
 
         // --- OR ---
         // We can use the 32x32 grid from your project brief

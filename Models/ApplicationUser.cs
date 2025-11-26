@@ -1,12 +1,20 @@
-using Microsoft.AspNetCore.Identity;
+using System;
+using System.ComponentModel.DataAnnotations;
 
 namespace team_golden_virus.Models
 {
-    // Minimal ApplicationUser to satisfy Identity usage in controllers.
-    // Extend as needed (add properties, claims, etc.).
-    public class ApplicationUser : IdentityUser
+    public class ApplicationUser
     {
-        public string FullName { get; set; } = string.Empty;
-        public string UserRole { get; set; } = string.Empty;
+        [Key]                       // <-- correct attribute
+        public string UserId { get; set; }   // PRIMARY KEY
+
+        public string FullName { get; set; }
+        public string Email { get; set; }
+        public string PasswordHash { get; set; }
+
+        public string Role { get; set; } = "Patient";
+
+        public string? ClinicianId { get; set; }
+        public DateTime CreatedAt { get; set; }
     }
 }

@@ -1,6 +1,5 @@
 ﻿using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
 using team_golden_virus.Models;
@@ -11,19 +10,15 @@ namespace team_golden_virus.Controllers
 {
     public class AccountController : Controller
     {
-        private readonly UserManager<ApplicationUser> _userManager;
-        private readonly SignInManager<ApplicationUser> _signInManager;
-        private readonly ILogger<AccountController> _logger;
+        private readonly IUserService _userService;
 
-        public AccountController(UserManager<ApplicationUser> userManager, SignInManager<ApplicationUser> signInManager, ILogger<AccountController> logger)
+        public AccountController(IUserService userService)
         {
-            _userManager = userManager;
-            _signInManager = signInManager;
-            _logger = logger;
+            _userService = userService;
         }
 
         [HttpGet]
-        public IActionResult Login(string returnUrl = null)
+        public IActionResult Login(string? returnUrl = null)
         {
             ViewData["ReturnUrl"] = returnUrl;
             return View();
@@ -31,16 +26,77 @@ namespace team_golden_virus.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Login(LoginViewModel model, string returnUrl = null)
+        public async Task<IActionResult> Login(LoginViewModel model, string? returnUrl = null)
         {
-            _logger.LogInformation("Login attempt for '{Email}'", model?.Email);
-
             if (!ModelState.IsValid)
+                return View(model);
+
+            var user = _userService.ValidateUser(model.Email, model.Password);
+            if (user == null)
             {
+                ModelState.AddModelError("", "Invalid email or password.");
                 return View(model);
             }
-            // First try email sign-in
-            var result = await _signInManager.PasswordSignInAsync(model.Email, model.Password, model.RememberMe, false);
-            ApplicationUser? user = null;
-            if (!result.Succeeded)
-            {                // If not by email, try lookup by full name and validate password                user = _userManager.Users.FirstOrDefault(u => u.FullName != null && u.FullName.Equals(model.Email, System.StringComparison.OrdinalIgnoreCase));                if (user != null)                {                    var pwOk = await _userManager.CheckPasswordAsync(user, model.Password);                    if (pwOk)                    {                        await _signInManager.SignInAsync(user, model.RememberMe);                        result = Microsoft.AspNetCore.Identity.SignInResult.Success;                    }                }            }            else            {                user = await _userManager.FindByEmailAsync(model.Email);            }            if (!result.Succeeded || user == null)            {                ModelState.AddModelError(string.Empty, "Invalid credentials.");                return View(model);            }            var roles = await _userManager.GetRolesAsync(user);            var role = roles.FirstOrDefault() ?? "Patient";            _logger.LogInformation("User '{Email}' authenticated as role '{Role}'", user.Email, role);            if (!string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl))                return Redirect(returnUrl);            return role switch            {                "Admin" => RedirectToAction("Index", "AdminDashboard"),                "Clinician" => RedirectToAction("Index", "ClinicianDashboard"),                _ => RedirectToAction("Index", "PatientDashboard"),            };        }        [HttpGet]        public IActionResult Register()        {            return View();        }        [HttpPost]        [ValidateAntiForgeryToken]        public async Task<IActionResult> Register(RegisterViewModel model)        {            if (!ModelState.IsValid)                return View(model);            var existing = await _userManager.FindByEmailAsync(model.Email);            if (existing != null)            {                ModelState.AddModelError(string.Empty, "Email already registered.");                return View(model);            }            var user = new ApplicationUser            {                Id = System.Guid.NewGuid().ToString(),                Email = model.Email,                UserName = model.Email,                FullName = model.FullName,                UserRole = "Patient"            };            var createResult = await _userManager.CreateAsync(user, model.Password);            if (!createResult.Succeeded)            {                foreach (var error in createResult.Errors)                    ModelState.AddModelError(string.Empty, error.Description);                return View(model);            }            // ensure role exists and assign            await _userManager.AddToRoleAsync(user, "Patient");            return RedirectToAction("Login");        }        [HttpPost]        [ValidateAntiForgeryToken]        public async Task<IActionResult> Logout()        {            await _signInManager.SignOutAsync();            return RedirectToAction("Index", "Home");        }    }}
+
+            var claims = new List<Claim>
+            {
+                new Claim(ClaimTypes.NameIdentifier, user.UserId),
+                new Claim(ClaimTypes.Email, user.Email),
+                new Claim(ClaimTypes.Name, user.FullName ?? user.Email),
+                new Claim(ClaimTypes.Role, user.Role ?? "Patient")
+            };
+
+            var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
+            await HttpContext.SignInAsync(new ClaimsPrincipal(identity));
+
+            if (!string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl))
+                return Redirect(returnUrl);
+
+            return user.Role switch
+            {
+                "Admin" => RedirectToAction("Dashboard", "Admin"),
+                "Clinician" => RedirectToAction("Dashboard", "Clinician"),
+                _ => RedirectToAction("Dashboard", "Patient")
+            };
+        }
+
+        [HttpGet]
+        public IActionResult Register()
+        {
+            return View();
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public IActionResult Register(RegisterViewModel model)
+        {
+            if (!ModelState.IsValid)
+                return View(model);
+
+            if (_userService.FindByEmail(model.Email) != null)
+            {
+                ModelState.AddModelError("", "Email already exists.");
+                return View(model);
+            }
+
+            var newUser = new ApplicationUser
+            {
+                UserId = Guid.NewGuid().ToString(),
+                FullName = model.FullName,
+                Email = model.Email,
+                Role = "Patient"
+            };
+
+            _userService.CreateUser(newUser, model.Password);
+
+            return RedirectToAction("Login");
+        }
+
+        [HttpPost]
+        public async Task<IActionResult> Logout()
+        {
+            await HttpContext.SignOutAsync();
+            return RedirectToAction("Login");
+        }
+    }
+}

@@ -2,9 +2,15 @@ namespace team_golden_virus.Models
 {
     public class Alert
     {
-        public string Severity { get; set; }
-        public string Message { get; set; }
-        public System.DateTime Timestamp { get; set; }
-        // optional: other properties like Id, PatientId etc.
+        public int AlertId { get; set; }  // PK
+        public string UserId { get; set; } = string.Empty;
+        public int FrameId { get; set; }
+
+        public string AlertType { get; set; } = string.Empty;
+        public float AlertValue { get; set; }
+        public DateTime CreatedAt { get; set; }
+
+        public ApplicationUser? User { get; set; }
+        public PressureFrame? Frame { get; set; }
     }
 }
